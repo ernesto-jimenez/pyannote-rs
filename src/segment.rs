@@ -50,8 +50,29 @@ pub fn get_segments<P: AsRef<Path>>(
     let mut start_iter = (0..padded_samples.len()).step_by(window_size);
 
     let mut segments_queue = VecDeque::new();
+    let mut done = false;
+    
     Ok(std::iter::from_fn(move || {
-        if let Some(start) = start_iter.next() {
+        loop {
+            // First, return any queued segments
+            if let Some(segment) = segments_queue.pop_front() {
+                return Some(Ok(segment));
+            }
+            
+            // If we've exhausted all windows, return None
+            if done {
+                return None;
+            }
+            
+            // Try to get the next window
+            let start = match start_iter.next() {
+                Some(s) => s,
+                None => {
+                    done = true;
+                    return None;
+                }
+            };
+            
             let end = (start + window_size).min(padded_samples.len());
             let window = &padded_samples[start..end];
 
@@ -101,11 +122,11 @@ pub fn get_segments<P: AsRef<Path>>(
                             is_speeching = true;
                         }
                     } else if is_speeching {
-                        let start = start_offset / sample_rate as f64;
-                        let end = offset as f64 / sample_rate as f64;
+                        let seg_start = start_offset / sample_rate as f64;
+                        let seg_end = offset as f64 / sample_rate as f64;
 
-                        let start_f64 = start * (sample_rate as f64);
-                        let end_f64 = end * (sample_rate as f64);
+                        let start_f64 = seg_start * (sample_rate as f64);
+                        let end_f64 = seg_end * (sample_rate as f64);
 
                         // Ensure indices are within bounds
                         let start_idx = start_f64.min((samples.len() - 1) as f64) as usize;
@@ -116,8 +137,8 @@ pub fn get_segments<P: AsRef<Path>>(
                         is_speeching = false;
 
                         let segment = Segment {
-                            start,
-                            end,
+                            start: seg_start,
+                            end: seg_end,
                             samples: segment_samples.to_vec(),
                         };
                         segments_queue.push_back(segment);
@@ -125,7 +146,7 @@ pub fn get_segments<P: AsRef<Path>>(
                     offset += frame_size;
                 }
             }
+            // Continue loop to check if we have segments or need to process more windows
         }
-        segments_queue.pop_front().map(Ok)
     }))
 }
